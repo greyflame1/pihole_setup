@@ -1,0 +1,194 @@
+version: '3.8'
+
+services:
+  # 1. Nginx Proxy Manager
+  nginx-proxy:
+    image: 'jc21/nginx-proxy-manager:latest'
+    container_name: nginx-proxy
+    restart: always
+    ports:
+      - '80:80'
+      - '8181:81'
+      - '443:443'
+    volumes:
+      - ./nginx/data:/data
+      - ./nginx/letsencrypt:/etc/letsencrypt
+    networks:
+      - frontend-nw
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "/usr/bin/check-health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    logging: &default-logging
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # 2. Pi-hole
+  pihole:
+    image: pihole/pihole:latest
+    container_name: pihole
+    restart: always
+    ports:
+      - "53:53/tcp"
+      - "53:53/udp"
+      - "127.0.0.1:9000:80/tcp"
+    environment:
+      - TZ=Europe/Bucharest
+      - WEBPASSWORD_FILE=/run/secrets/pihole_pass
+      - PIHOLE_UID=1000
+      - PIHOLE_GID=1000
+    secrets:
+      - pihole_pass
+    volumes:
+      - ./etc-pihole:/etc/pihole
+      - ./etc-dnsmasq.d:/etc/dnsmasq.d
+    networks:
+      - frontend-nw
+      - backend-nw
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "pihole", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - CHOWN
+      - SETGID
+      - SETUID
+      - DAC_OVERRIDE
+      - SETFCAP
+    logging: *default-logging
+
+  # 3. Pi-hole Exporter
+  pihole-exporter:
+    image: 'ekofr/pihole-exporter:latest'
+    container_name: pihole-exporter
+    restart: always
+    environment:
+      - TZ=Europe/Bucharest
+      - PIHOLE_PROTOCOL=http
+      - PIHOLE_HOSTNAME=pihole
+      - PIHOLE_PORT=80
+      - PIHOLE_PASSWORD=${PIHOLE_WEB_PASSWORD} 
+    secrets:
+      - pihole_pass
+    networks:
+      - backend-nw
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    logging: *default-logging
+
+  # 4. Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    restart: always
+    user: "65534"
+    depends_on:
+      - pihole-exporter
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - frontend-nw
+      - backend-nw
+    ports:
+      - "9090:9090"
+    read_only: true
+    tmpfs:
+      - /tmp
+      # Specificăm modul și mărimea pentru a asigura drepturile userului nobody
+      - /prometheus:size=512M,mode=1777 
+    security_opt:
+      - no-new-privileges:true
+    # Dacă eroarea persistă, adaugă această comandă pentru a specifica calea de stocare explicit
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.no-lockfile' # Previne erorile de lock pe sisteme read-only
+
+
+  # 5. Grafana
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: always
+    user: "472"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./grafana_data:/var/lib/grafana
+    networks:
+      - frontend-nw
+      - backend-nw
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    
+   #6. Watchtower 
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: watchtower
+    restart: always
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - WATCHTOWER_CLEANUP=true
+      - WATCHTOWER_POLL_INTERVAL=86400
+      - WATCHTOWER_LABEL_ENABLE=true
+      - TZ=Europe/Bucharest
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+
+secrets:
+  pihole_pass:
+    file: ./secrets/pihole_password.txt
+
+networks:
+  frontend-nw:
+    driver: bridge
+  backend-nw:
+    driver: bridge
+    internal: true # OWASP: Network Segmentation & No Internet for backend
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "true"
+
+volumes:
+  prometheus_data:

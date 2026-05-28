@@ -1,0 +1,41 @@
+# ========================
+# Secrets & Credentials
+# ========================
+secrets/
+.env
+*.password
+*.secret
+*.key
+*.pem
+*.crt
+
+# ========================
+# Pi-hole Data
+# ========================
+etc-pihole/
+etc-dnsmasq.d/
+
+# ========================
+# Grafana Data
+# ========================
+grafana_data/
+
+# ========================
+# Nginx Proxy Manager Data
+# ========================
+nginx/
+
+# ========================
+# Prometheus Data
+# ========================
+prometheus_data/
+
+# ========================
+# OS & Editor
+# ========================
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
