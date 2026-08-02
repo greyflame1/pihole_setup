@@ -18,9 +18,6 @@ Before starting, ensure your host machine has the following installed:
 ## Setup & Deployment
 
 1.  **Navigate to the project directory:**
-    ```bash
-    cd pihole_setup-84db09a7591c40d677ad7359351c7741b93d311e
-    ```
 
 2.  **Verify Configuration:**
     Open `docker-compose.yml` in your preferred text editor. Ensure that:
